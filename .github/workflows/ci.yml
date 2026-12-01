@@ -625,6 +625,7 @@ jobs:
     # user). GitHub Packages is a second registry and must still run.
     - name: Publish to npmjs.org
       id: npmjs
+      continue-on-error: true
       run: |
         VERSION="${{ steps.get_version.outputs.VERSION }}"
         PKG="youtrack-mcp-tonyzorin"
@@ -658,6 +659,7 @@ jobs:
         grep '"name"' package.json
 
     - name: Publish to GitHub Packages
+      id: github_packages
       if: always() && steps.validate.conclusion == 'success'
       run: |
         VERSION="${{ steps.get_version.outputs.VERSION }}"
@@ -671,13 +673,43 @@ jobs:
       env:
         NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-    - name: NPM publish summary
+    - name: Verify registry publish
+      if: always() && steps.validate.conclusion == 'success'
       run: |
-        echo "✅ NPM packages published successfully!" >> $GITHUB_STEP_SUMMARY
+        VERSION="${{ steps.get_version.outputs.VERSION }}"
+        NPM_PKG="youtrack-mcp-tonyzorin"
+        GH_PKG="@${{ github.repository_owner }}/youtrack-mcp"
+
+        if npm view "${GH_PKG}@${VERSION}" version --registry=https://npm.pkg.github.com >/dev/null 2>&1; then
+          echo "✅ GitHub Packages has ${GH_PKG}@${VERSION}"
+        else
+          echo "❌ GitHub Packages missing ${GH_PKG}@${VERSION}"
+          exit 1
+        fi
+
+        if npm view "${NPM_PKG}@${VERSION}" version >/dev/null 2>&1; then
+          echo "✅ npmjs.org has ${NPM_PKG}@${VERSION}"
+        else
+          echo "::warning::npmjs.org missing ${NPM_PKG}@${VERSION} (npm publish step: ${{ steps.npmjs.outcome }}). Refresh NPM_TOKEN or publish manually."
+        fi
+
+    - name: NPM publish summary
+      if: always() && steps.validate.conclusion == 'success'
+      run: |
+        VERSION="${{ steps.get_version.outputs.VERSION }}"
+        echo "## NPM publish" >> $GITHUB_STEP_SUMMARY
         echo "" >> $GITHUB_STEP_SUMMARY
-        echo "**Published Packages:**" >> $GITHUB_STEP_SUMMARY
-        echo "- 📦 [npmjs.org](https://www.npmjs.com/package/youtrack-mcp-tonyzorin): \`youtrack-mcp-tonyzorin@${{ steps.get_version.outputs.VERSION }}\`" >> $GITHUB_STEP_SUMMARY
-        echo "- 📦 [GitHub Packages](https://github.com/${{ github.repository_owner }}/youtrack-mcp/pkgs/npm/youtrack-mcp): \`@${{ github.repository_owner }}/youtrack-mcp@${{ steps.get_version.outputs.VERSION }}\`" >> $GITHUB_STEP_SUMMARY
+        if npm view "@${{ github.repository_owner }}/youtrack-mcp@${VERSION}" version --registry=https://npm.pkg.github.com >/dev/null 2>&1; then
+          echo "- ✅ GitHub Packages: \`@${{ github.repository_owner }}/youtrack-mcp@${VERSION}\`" >> $GITHUB_STEP_SUMMARY
+        else
+          echo "- ❌ GitHub Packages: \`@${{ github.repository_owner }}/youtrack-mcp@${VERSION}\`" >> $GITHUB_STEP_SUMMARY
+        fi
+        if npm view "youtrack-mcp-tonyzorin@${VERSION}" version >/dev/null 2>&1; then
+          echo "- ✅ npmjs.org: \`youtrack-mcp-tonyzorin@${VERSION}\`" >> $GITHUB_STEP_SUMMARY
+        else
+          echo "- ⚠️ npmjs.org: \`youtrack-mcp-tonyzorin@${VERSION}\` (npm step: ${{ steps.npmjs.outcome }})" >> $GITHUB_STEP_SUMMARY
+        fi
+        echo "" >> $GITHUB_STEP_SUMMARY
         echo "" >> $GITHUB_STEP_SUMMARY
         echo "**Installation:**" >> $GITHUB_STEP_SUMMARY
         echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
