@@ -1,10 +1,10 @@
 [build-system]
 requires = ["setuptools>=61.0"]
-build-backend = "setuptools.backends.legacy:build"
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "youtrack-mcp"
-dynamic = ["version"]
+version = "2.1.1"
 description = "Model Context Protocol Server for JetBrains YouTrack"
 readme = "README.md"
 license = {text = "MIT"}
@@ -20,5 +20,8 @@ dependencies = [
 [project.scripts]
 youtrack-mcp = "main:main"
 
-[tool.setuptools.dynamic]
-version = {attr = "youtrack_mcp.version.__version__"}
+[tool.setuptools]
+py-modules = ["main"]
+
+[tool.setuptools.packages.find]
+include = ["youtrack_mcp*"]

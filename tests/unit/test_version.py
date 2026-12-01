@@ -2,6 +2,8 @@ import pytest
 import re
 import sys
 import os
+import tomllib
+from pathlib import Path
 
 # Add the project root to the Python path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -81,3 +83,12 @@ class TestVersion:
 
         assert isinstance(__version__, str)
         assert __version__ == version.__version__
+
+    @pytest.mark.unit
+    def test_pyproject_version_matches_version_py(self):
+        """pyproject.toml project.version must match youtrack_mcp.version.__version__."""
+        root = Path(__file__).resolve().parents[2]
+        pyproject = root / "pyproject.toml"
+        with pyproject.open("rb") as f:
+            data = tomllib.load(f)
+        assert data["project"]["version"] == version.__version__

@@ -185,6 +185,53 @@ jobs:
         
         echo "🎉 All Docker container tests passed!"
 
+  test-wheel:
+    name: "📦 Wheel Build & Install"
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.14'
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v4
+
+    - name: Build wheel
+      run: uv build --wheel
+
+    - name: Assert wheel contains package code
+      run: |
+        WHEEL=$(ls -1 dist/*.whl | head -1)
+        echo "Checking $WHEEL"
+        python - "$WHEEL" <<'PY'
+        import sys
+        import zipfile
+        from pathlib import Path
+
+        wheel = Path(sys.argv[1])
+        with zipfile.ZipFile(wheel) as zf:
+            names = zf.namelist()
+        required = {"main.py", "youtrack_mcp/__init__.py"}
+        missing = sorted(required - set(names))
+        if missing:
+            print(f"Wheel missing required modules: {missing}")
+            print("Contents:", sorted(names)[:20], "...")
+            raise SystemExit(1)
+        print("Wheel contains main.py and youtrack_mcp package")
+        PY
+
+    - name: Install wheel and run console script
+      run: |
+        WHEEL=$(ls -1 dist/*.whl | head -1)
+        uv venv .venv-wheel-test
+        . .venv-wheel-test/bin/activate
+        uv pip install "$WHEEL"
+        youtrack-mcp --version | grep -F "YouTrack MCP Server v"
+
   test-e2e:
     name: "🎯 E2E Tests"
     needs: [build-dev]
@@ -295,7 +342,7 @@ jobs:
 
   detect-release:
     name: "🏷️ Detect Release"
-    needs: [test-unit, test-integration, test-docker]
+    needs: [test-unit, test-integration, test-docker, test-wheel]
     runs-on: ubuntu-latest
     if: |
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||

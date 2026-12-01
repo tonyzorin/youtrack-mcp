@@ -20,7 +20,7 @@ def get_current_version():
     raise ValueError("Could not find version in version.py")
 
 def update_version(new_version):
-    """Update the version in version.py and package.json"""
+    """Update the version in version.py, pyproject.toml, and package.json"""
     # Update Python version
     version_file = Path(__file__).parent.parent / "youtrack_mcp" / "version.py"
     with open(version_file, 'r') as f:
@@ -36,7 +36,25 @@ def update_version(new_version):
         f.write(new_content)
     
     print(f"Updated Python version to {new_version}")
-    
+
+    # Update pyproject.toml static version
+    pyproject_file = Path(__file__).parent.parent / "pyproject.toml"
+    if pyproject_file.exists():
+        with open(pyproject_file, "r") as f:
+            pyproject_content = f.read()
+        new_pyproject_content = re.sub(
+            r'^version = "[^"]+"',
+            f'version = "{new_version}"',
+            pyproject_content,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        with open(pyproject_file, "w") as f:
+            f.write(new_pyproject_content)
+        print(f"Updated pyproject.toml version to {new_version}")
+    else:
+        print("⚠️  pyproject.toml not found, skipping Python package version update")
+
     # Update NPM package.json version
     package_json_file = Path(__file__).parent.parent / "package.json"
     if package_json_file.exists():
@@ -129,7 +147,7 @@ def main():
     update_version(new_version)
     
     # Commit version change
-    run_command(f'git add youtrack_mcp/version.py')
+    run_command(f'git add youtrack_mcp/version.py pyproject.toml')
     run_command(f'git commit -m "Bump version to {new_version}"')
     
     # Create tag
