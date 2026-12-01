@@ -1,7 +1,7 @@
 # YouTrack MCP
 
-[![CI](https://github.com/tonyzorin/youtrack-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/tonyzorin/youtrack-mcp/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/youtrack-mcp-tonyzorin)](https://www.npmjs.com/package/youtrack-mcp-tonyzorin)
+[![CI](https://img.shields.io/github/actions/workflow/status/tonyzorin/youtrack-mcp/ci.yml?branch=main&label=CI)](https://github.com/tonyzorin/youtrack-mcp/actions/workflows/ci.yml?query=branch%3Amain)
+[![npm](https://img.shields.io/npm/v/youtrack-mcp-tonyzorin?logo=npm)](https://www.npmjs.com/package/youtrack-mcp-tonyzorin)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Open-source [Model Context Protocol](https://modelcontextprotocol.io) server for [JetBrains YouTrack](https://www.jetbrains.com/youtrack/). You run it locally (Docker, npx, or Python). It talks to **YouTrack Cloud or Server** over the REST API so Cursor, Claude Desktop, and other MCP clients can search, create, and update issues.

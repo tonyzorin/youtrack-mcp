@@ -1,7 +1,7 @@
 # YouTrack MCP
 
-[![npm version](https://img.shields.io/npm/v/youtrack-mcp-tonyzorin)](https://www.npmjs.com/package/youtrack-mcp-tonyzorin)
-[![npm downloads](https://img.shields.io/npm/dm/youtrack-mcp-tonyzorin)](https://www.npmjs.com/package/youtrack-mcp-tonyzorin)
+[![npm version](https://img.shields.io/npm/v/youtrack-mcp-tonyzorin?logo=npm)](https://www.npmjs.com/package/youtrack-mcp-tonyzorin)
+[![npm downloads](https://img.shields.io/npm/dm/youtrack-mcp-tonyzorin?logo=npm)](https://www.npmjs.com/package/youtrack-mcp-tonyzorin)
 
 Open-source MCP server for JetBrains YouTrack. You run it locally; it talks to YouTrack Cloud or Server over the REST API.
 
