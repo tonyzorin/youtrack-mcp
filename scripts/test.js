@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 
 import { spawn } from 'child_process';
-import { existsSync } from 'fs';
+import { existsSync, mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const rootDir = join(__dirname, '..');
+// Покрывает первую сборку окружения Python без кэша пакетов.
+const INITIALIZE_TIMEOUT_MS = 180_000;
 
 /**
  * Test script for YouTrack MCP npm package
@@ -44,6 +47,64 @@ async function runCommand(command, args = [], options = {}) {
     });
 
     child.on('error', reject);
+  });
+}
+
+// Пустой кэш: обёртка собирает окружение Python с нуля, как на чистой машине.
+// Первая строка stdout обязана быть ответом JSON-RPC — любой баннер в stdout ломает клиента MCP.
+function initializeOverStdio() {
+  const cacheHome = mkdtempSync(join(tmpdir(), 'youtrack-mcp-test-'));
+  const request = {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } }
+  };
+  return new Promise((resolve, reject) => {
+    const child = spawn('node', ['dist/bin/youtrack-mcp.js'], {
+      cwd: rootDir,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        XDG_CACHE_HOME: cacheHome,
+        YOUTRACK_URL: 'https://example.invalid',
+        YOUTRACK_API_TOKEN: 'perm:dummy'
+      }
+    });
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const finish = (settle) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      child.kill();
+      rmSync(cacheHome, { recursive: true, force: true });
+      settle();
+    };
+    const timer = setTimeout(() => finish(() => reject(new Error(`no response in time; stderr: ${stderr.slice(-500)}`))),
+      INITIALIZE_TIMEOUT_MS);
+    child.stderr.on('data', (data) => {
+      stderr += data.toString();
+    });
+    child.stdout.on('data', (data) => {
+      stdout += data.toString();
+      const newline = stdout.indexOf('\n');
+      if (newline === -1) {
+        return;
+      }
+      const firstLine = stdout.slice(0, newline);
+      try {
+        const response = JSON.parse(firstLine);
+        finish(() => resolve(response));
+      } catch {
+        finish(() => reject(new Error(`stdout is not JSON-RPC: ${firstLine}`)));
+      }
+    });
+    child.on('exit', (code) => finish(() => reject(new Error(`exited with code ${code}; stderr: ${stderr.slice(-500)}`))));
+    child.stdin.write(`${JSON.stringify(request)}\n`);
   });
 }
 
@@ -122,7 +183,16 @@ async function test() {
     }
   }
 
-  // Test 7: Check package.json validity
+  // Test 7: the server answers MCP initialize, and stdout carries protocol only
+  try {
+    const response = await initializeOverStdio();
+    logTest('Server answers MCP initialize over stdio', response?.result?.serverInfo !== undefined,
+      JSON.stringify(response));
+  } catch (error) {
+    logTest('Server answers MCP initialize over stdio', false, error.message);
+  }
+
+  // Test 8: Check package.json validity
   try {
     const { readFileSync } = await import('fs');
     const packageJsonContent = readFileSync(join(rootDir, 'package.json'), 'utf8');

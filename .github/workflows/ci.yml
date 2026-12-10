@@ -32,9 +32,30 @@ jobs:
 
       - name: Run tests
         run: |
-          pip install -q -r requirements.txt
+          pip install -q -r requirements-dev.txt
           # e2e tests require a real YouTrack instance + credentials; excluded here
           python -m pytest -m "not e2e" -q
+
+  # Пакет как его запускает npx: зависимости Python сервера в системный Python не ставим —
+  # обёртка обязана собрать себе окружение сама.
+  npm-package:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: "📦 npm package"
+    runs-on: [self-hosted, agentek]
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
 
   docker:
     name: "🐳 Build & push (GHCR)"

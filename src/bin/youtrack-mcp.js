@@ -137,10 +137,10 @@ async function main() {
     // Configure transport
     if (useHttp) {
       serverArgs.push('--transport', 'http', '--host', host);
-      console.log(`🌐 Starting HTTP server on http://${host}:${port}`);
+      console.error(`🌐 Starting HTTP server on http://${host}:${port}`);
     } else {
       serverArgs.push('--transport', 'stdio');
-      console.log('📡 Starting stdio transport (for Claude Desktop)');
+      console.error('📡 Starting stdio transport (for Claude Desktop)');
     }
 
     // Start the server

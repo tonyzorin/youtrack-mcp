@@ -127,8 +127,13 @@ Choose your preferred method:
 
 ### For npm/Node.js option:
 - **Node.js**: 18.0.0 or higher
-- **Python**: 3.8 or higher (automatically detected)
+- **Python**: 3.10 or higher, used only as the base of the package's own environment
 - **YouTrack**: Cloud or Server instance with API access
+
+On the first start the wrapper creates a private Python environment with the server's pinned dependencies
+in `~/.cache/agentek-youtrack-mcp/` (or `$XDG_CACHE_HOME`) and reuses it afterwards.
+It uses [uv](https://docs.astral.sh/uv/) when it is on `PATH` and `python3 -m venv` with `pip` otherwise,
+so the first start needs access to PyPI. Packages installed in your system Python are not used.
 
 ### For Docker option:
 - **Docker**: Latest version
