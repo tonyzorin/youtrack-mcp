@@ -2,7 +2,7 @@
 
 import { spawn } from 'child_process';
 import { createHash } from 'crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 import { homedir } from 'os';
 import { basename, delimiter, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
@@ -16,6 +16,11 @@ const BUILD_DIR_INFIX = '.tmp-';
 const STALE_BUILD_MS = 60 * 60 * 1000;
 // stdout сервера — канал протокола MCP: установщики пишут в stderr родителя.
 const INSTALLER_STDIO = ['ignore', 2, 2];
+const INSTALLER_ENV_KEYS = new Set([
+  'PATH', 'PATHEXT', 'HOME', 'USERPROFILE', 'SYSTEMROOT', 'WINDIR', 'TMP', 'TEMP', 'TMPDIR',
+  'LANG', 'LC_ALL', 'XDG_CACHE_HOME', 'LOCALAPPDATA', 'UV_CACHE_DIR',
+  'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'REQUESTS_CA_BUNDLE',
+]);
 
 /**
  * Node-обёртка над Python-сервером YouTrack MCP для запуска через npm/npx.
@@ -35,12 +40,12 @@ class YouTrackMCPServer {
    * @param {string[]} args - аргументы Python-серверу
    * @returns {Promise<void>}
    */
-  async start(args = []) {
+  async start(args = [], options = {}) {
     validateEnvironment();
     const python = await ensurePythonEnv(this.requirementsPath);
     console.error(`📍 Using Python: ${python}`);
     console.error(`📍 Server path: ${this.serverPath}`);
-    return runServer(python, [this.serverPath, ...args]);
+    return runServer(python, [this.serverPath, ...args], options);
   }
 
   getInfo() {
@@ -93,17 +98,13 @@ async function ensurePythonEnv(requirementsPath) {
   }
 
   console.error(`📦 Creating Python environment: ${envDir}`);
-  const buildDir = `${envDir}${BUILD_DIR_INFIX}${process.pid}`;
-  mkdirSync(dirname(envDir), { recursive: true });
+  mkdirSync(dirname(envDir), { recursive: true, mode: 0o700 });
   removeStaleBuilds(envDir);
+  const buildDir = mkdtempSync(`${envDir}${BUILD_DIR_INFIX}`);
   try {
     await installPythonEnv(buildDir, requirementsPath);
     writeFileSync(join(buildDir, REQUIREMENTS_STAMP), requirementsHash(requirementsPath));
-    // Каталог без метки — повреждённое окружение: иначе rename падал бы на каждом запуске.
-    // С меткой не трогаем — его собрал соседний запуск, и сервер из него уже может работать.
-    if (!existsSync(join(envDir, REQUIREMENTS_STAMP))) {
-      rmSync(envDir, { recursive: true, force: true });
-    }
+    // Не заменяем непустой каталог: из него уже может работать соседний процесс.
     renameSync(buildDir, envDir);
   } catch (error) {
     rmSync(buildDir, { recursive: true, force: true });
@@ -121,7 +122,8 @@ function removeStaleBuilds(envDir) {
   const parent = dirname(envDir);
   for (const entry of readdirSync(parent)) {
     const path = join(parent, entry);
-    if (entry.startsWith(prefix) && Date.now() - statSync(path).mtimeMs > STALE_BUILD_MS) {
+    const stat = entry.startsWith(prefix) ? statSync(path, { throwIfNoEntry: false }) : undefined;
+    if (stat && Date.now() - stat.mtimeMs > STALE_BUILD_MS) {
       rmSync(path, { recursive: true, force: true });
     }
   }
@@ -145,16 +147,17 @@ function venvPython(envDir) {
 // не должен влиять на выбор Python и зависимости.
 async function installPythonEnv(envDir, requirementsPath) {
   const cwd = dirname(envDir);
+  const pipArgs = ['--quiet', '--only-binary=:all:', '-r', requirementsPath];
   if (findOnPath('uv')) {
     await run({ command: 'uv', args: ['venv', '--quiet', envDir], cwd });
-    await run({ command: 'uv', args: ['pip', 'install', '--quiet', '--python', venvPython(envDir), '-r', requirementsPath], cwd });
+    await run({ command: 'uv', args: ['pip', 'install', '--python', venvPython(envDir), ...pipArgs], cwd });
     return;
   }
   const basePython = findOnPath('python3') ? 'python3' : 'python';
   await run({ command: basePython, args: ['-m', 'venv', envDir], cwd });
   await run({
     command: venvPython(envDir),
-    args: ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '-r', requirementsPath],
+    args: ['-m', 'pip', 'install', '--disable-pip-version-check', ...pipArgs],
     cwd,
   });
 }
@@ -166,32 +169,34 @@ function findOnPath(command) {
 }
 
 function run({ command, args, cwd }) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, stdio: INSTALLER_STDIO });
-    child.on('error', reject);
-    child.on('exit', (code) => {
-      if (code === 0) {
-        resolve();
-      } else {
-        reject(new Error(`${command} ${args.join(' ')} exited with code ${code}`));
-      }
-    });
-  });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => INSTALLER_ENV_KEYS.has(key.toUpperCase())));
+  return runChild(spawn(command, args, { cwd, env, stdio: INSTALLER_STDIO }), command);
 }
 
-function runServer(python, args) {
+function runServer(python, args, options) {
+  return runChild(spawn(python, args, {
+    cwd: options.cwd,
+    env: { ...process.env, ...options.env },
+    stdio: options.stdio ?? 'inherit',
+  }), 'YouTrack MCP server');
+}
+
+function runChild(child, name) {
   return new Promise((resolve, reject) => {
-    const child = spawn(python, args, { stdio: 'inherit' });
+    const interrupt = () => child.kill('SIGINT');
+    const terminate = () => child.kill('SIGTERM');
+    process.on('SIGINT', interrupt);
+    process.on('SIGTERM', terminate);
     child.on('error', reject);
-    child.on('exit', (code) => {
+    child.on('close', (code, signal) => {
+      process.off('SIGINT', interrupt);
+      process.off('SIGTERM', terminate);
       if (code === 0) {
         resolve();
       } else {
-        reject(new Error(`Server exited with code ${code}`));
+        reject(new Error(`${name} exited with ${signal ?? `code ${code}`}`));
       }
     });
-    process.on('SIGINT', () => child.kill('SIGINT'));
-    process.on('SIGTERM', () => child.kill('SIGTERM'));
   });
 }
 

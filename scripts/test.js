@@ -81,8 +81,10 @@ function initializeOverStdio() {
       settled = true;
       clearTimeout(timer);
       child.kill();
-      rmSync(cacheHome, { recursive: true, force: true });
-      settle();
+      child.once('close', () => {
+        rmSync(cacheHome, { recursive: true, force: true });
+        settle();
+      });
     };
     const timer = setTimeout(() => finish(() => reject(new Error(`no response in time; stderr: ${stderr.slice(-500)}`))),
       INITIALIZE_TIMEOUT_MS);
@@ -103,6 +105,8 @@ function initializeOverStdio() {
         finish(() => reject(new Error(`stdout is not JSON-RPC: ${firstLine}`)));
       }
     });
+    child.on('error', (error) => finish(() => reject(error)));
+    child.stdin.on('error', (error) => finish(() => reject(error)));
     child.on('exit', (code) => finish(() => reject(new Error(`exited with code ${code}; stderr: ${stderr.slice(-500)}`))));
     child.stdin.write(`${JSON.stringify(request)}\n`);
   });
@@ -186,7 +190,8 @@ async function test() {
   // Test 7: the server answers MCP initialize, and stdout carries protocol only
   try {
     const response = await initializeOverStdio();
-    logTest('Server answers MCP initialize over stdio', response?.result?.serverInfo !== undefined,
+    logTest('Server answers MCP initialize over stdio', response?.jsonrpc === '2.0' && response.id === 1
+      && response.result?.serverInfo !== undefined,
       JSON.stringify(response));
   } catch (error) {
     logTest('Server answers MCP initialize over stdio', false, error.message);
@@ -222,4 +227,4 @@ async function test() {
 test().catch(error => {
   console.error('❌ Test runner error:', error);
   process.exit(1);
-}); 
+});
